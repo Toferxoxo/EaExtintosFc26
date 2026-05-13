@@ -241,36 +241,53 @@ def parsear_precio(texto):
 
 def buscar_jugadores(query):
     """Busca jugadores en FUTBIN y devuelve lista con estado extinto/disponible."""
+    # Usar headers de navegador real para evitar bloqueos desde Railway
+    headers_busqueda = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "application/json, text/javascript, */*; q=0.01",
+        "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
+        "Referer": "https://www.futbin.com/26/players",
+        "Origin": "https://www.futbin.com",
+        "Connection": "keep-alive",
+        "Sec-Fetch-Dest": "empty",
+        "Sec-Fetch-Mode": "cors",
+        "Sec-Fetch-Site": "same-origin",
+    }
+
     url = f"https://www.futbin.com/search?term={requests.utils.quote(query)}"
     try:
-        resp = requests.get(url, headers=HEADERS_JSON, timeout=15)
+        session = requests.Session()
+        # Primero visitar la home para obtener cookies
+        session.get("https://www.futbin.com/26/players", headers=HEADERS, timeout=10)
+
+        resp = session.get(url, headers=headers_busqueda, timeout=15)
         resp.raise_for_status()
         data = resp.json()
         resultados = data if isinstance(data, list) else []
 
         jugadores = []
-        for j in resultados[:8]:  # máximo 8 resultados
+        for j in resultados[:8]:
             player_id = j.get("id", "")
             nombre    = j.get("name", j.get("full_name", "Desconocido"))
             url_name  = j.get("url_name", nombre.lower().replace(" ", "-"))
             version   = j.get("version", j.get("rare_type_name", "Normal"))
             ovr       = str(j.get("rating", "?"))
             posicion  = j.get("position", "?")
-            imagen    = j.get("image", f"https://cdn.futbin.com/content/fc26/img/players/{player_id}.png")
+            imagen    = f"https://cdn.futbin.com/content/fc26/img/players/{player_id}.png"
             url_fut   = f"https://www.futbin.com/26/player/{player_id}/{url_name}"
 
-            # Obtener precio PC de la página del jugador
-            precio_pc, estado = obtener_precio_y_estado(player_id, url_name)
+            # Precio y estado usando la misma sesión con cookies
+            precio_pc, estado = obtener_precio_y_estado(player_id, url_name, session)
 
             jugadores.append({
-                "nombre":   nombre,
-                "ovr":      ovr,
-                "posicion": posicion,
-                "version":  version,
-                "imagen":   imagen,
-                "url":      url_fut,
+                "nombre":    nombre,
+                "ovr":       ovr,
+                "posicion":  posicion,
+                "version":   version,
+                "imagen":    imagen,
+                "url":       url_fut,
                 "precio_pc": precio_pc,
-                "estado":   estado,
+                "estado":    estado,
             })
 
         return jugadores
@@ -278,14 +295,15 @@ def buscar_jugadores(query):
     except Exception as e:
         return []
 
-def obtener_precio_y_estado(player_id, url_name):
+def obtener_precio_y_estado(player_id, url_name, session=None):
     """
     Obtiene el precio PC y determina si el jugador está extinto o disponible.
     Extinto = sin listados en el mercado (precio N/A o 0).
     """
     url = f"https://www.futbin.com/26/player/{player_id}/{url_name}"
     try:
-        resp = requests.get(url, headers=HEADERS, timeout=15)
+        getter = session or requests
+        resp = getter.get(url, headers=HEADERS, timeout=15)
         resp.raise_for_status()
         soup = BeautifulSoup(resp.text, "html.parser")
 
